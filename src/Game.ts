@@ -10,7 +10,7 @@ import { Terrain } from './terrain/Terrain';
 import { HUD } from './ui/HUD';
 import { Radar } from './ui/Radar';
 import { SoundManager } from './audio/SoundManager';
-import { GAME, PLAYER, TERRAIN as TERRAIN_CONST } from './constants';
+import { GAME, PLAYER, ENEMY, TERRAIN as TERRAIN_CONST } from './constants';
 import { randomRange } from './utils/math';
 
 /**
@@ -156,7 +156,7 @@ export class Game {
     );
 
     // Difficulty scales with wave number
-    const difficultyMultiplier = 1 + (this.wave - 1) * 0.2;
+    const difficultyMultiplier = 1 + (this.wave - 1) * GAME.DIFFICULTY_GRADIENT;
 
     const enemy = new EnemyTank(this.scene, pos, difficultyMultiplier);
     this.enemies.push(enemy);
@@ -192,9 +192,8 @@ export class Game {
 
     // --- Update player ---
     this.player.update(this.input, clampedDelta);
-
-    // Clamp player to terrain boundary
     this._clampToPlayfield(this.player);
+    this._resolveMountainCollision(this.player, PLAYER.COLLISION_RADIUS);
 
     // Handle fire button (one-shot per press)
     if (this.input.fire && !this.firePressed) {
@@ -218,12 +217,33 @@ export class Game {
     for (const enemy of this.enemies) {
       if (!enemy.isAlive) continue;
       enemy.update(this.player.position, clampedDelta);
-
-      // Clamp enemy to terrain boundary
       this._clampToPlayfield(enemy);
+      this._resolveMountainCollision(enemy, ENEMY.COLLISION_RADIUS);
 
       if (enemy.wantsToFire) {
         this._fireProjectile('enemy', enemy);
+      }
+    }
+
+    // --- Resolve all tank-tank collisions (after all movement) ---
+    // Player vs enemies
+    for (const enemy of this.enemies) {
+      if (!enemy.isAlive) continue;
+      this._resolveTankTankCollision(
+        this.player, PLAYER.COLLISION_RADIUS,
+        enemy, ENEMY.COLLISION_RADIUS
+      );
+    }
+    // Enemy vs enemy
+    for (let i = 0; i < this.enemies.length; i++) {
+      for (let j = i + 1; j < this.enemies.length; j++) {
+        const a = this.enemies[i];
+        const b = this.enemies[j];
+        if (!a.isAlive || !b.isAlive) continue;
+        this._resolveTankTankCollision(
+          a, ENEMY.COLLISION_RADIUS,
+          b, ENEMY.COLLISION_RADIUS
+        );
       }
     }
 
@@ -327,6 +347,43 @@ export class Game {
   private _isOutOfPlayfield(pos: Vector3): boolean {
     const half = TERRAIN_CONST.HALF_SIZE;
     return Math.abs(pos.x) > half || Math.abs(pos.z) > half;
+  }
+
+  /** Push a tank away from mountains if overlapping */
+  private _resolveMountainCollision(tank: { position: Vector3 }, tankRadius: number): void {
+    for (const collider of this.terrain.mountainColliders) {
+      const dx = tank.position.x - collider.center.x;
+      const dz = tank.position.z - collider.center.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      const minDist = tankRadius + collider.radius;
+      if (dist < minDist && dist > 0.001) {
+        const overlap = minDist - dist;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        tank.position.x += nx * overlap;
+        tank.position.z += nz * overlap;
+      }
+    }
+  }
+
+  /** Push two tanks apart if overlapping */
+  private _resolveTankTankCollision(
+    a: { position: Vector3 }, radiusA: number,
+    b: { position: Vector3 }, radiusB: number
+  ): void {
+    const dx = b.position.x - a.position.x;
+    const dz = b.position.z - a.position.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    const minDist = radiusA + radiusB;
+    if (dist < minDist && dist > 0.001) {
+      const overlap = (minDist - dist) / 2;
+      const nx = dx / dist;
+      const nz = dz / dist;
+      a.position.x -= nx * overlap;
+      a.position.z -= nz * overlap;
+      b.position.x += nx * overlap;
+      b.position.z += nz * overlap;
+    }
   }
 
   private _fireProjectile(owner: ProjectileOwner, enemy?: EnemyTank): void {

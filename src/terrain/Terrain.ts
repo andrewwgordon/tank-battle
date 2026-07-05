@@ -13,6 +13,7 @@ import { randomRange } from '../utils/math';
 export class Terrain {
   public groundGrid: LinesMesh[] = [];
   public mountains: LinesMesh[] = [];
+  public mountainColliders: { center: Vector3; radius: number }[] = [];
   private scene: Scene;
 
   constructor(scene: Scene) {
@@ -77,13 +78,18 @@ export class Terrain {
       const baseW = randomRange(TERRAIN.MOUNTAIN_BASE_WIDTH, TERRAIN.MOUNTAIN_BASE_WIDTH * 2);
 
       this.mountains.push(this._createMountainLineMesh(cx, cz, height, baseW, 7 + Math.floor(randomRange(0, 4))));
+      this.mountainColliders.push({ center: new Vector3(cx, 0, cz), radius: baseW / 2 + 1 });
 
       for (let j = 0; j < 2; j++) {
+        const fx = cx + randomRange(-8, 8);
+        const fz = cz + randomRange(-8, 8);
+        const fw = baseW * randomRange(0.4, 0.7);
         this.mountains.push(this._createMountainLineMesh(
-          cx + randomRange(-8, 8), cz + randomRange(-8, 8),
+          fx, fz,
           height * randomRange(0.2, 0.5),
-          baseW * randomRange(0.4, 0.7), 5
+          fw, 5
         ));
+        this.mountainColliders.push({ center: new Vector3(fx, 0, fz), radius: fw / 2 + 0.5 });
       }
     }
   }
